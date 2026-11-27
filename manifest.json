@@ -26,22 +26,6 @@
       "supportsExternalPlayer": true
     },
     {
-      "id": "moviebox",
-      "name": "MovieBox",
-      "description": "Peliculas y series de MovieBox, solo con audio en Español y Latino.",
-      "version": "1.7.2",
-      "author": "Doyrd",
-      "supportedTypes": [
-        "movie",
-        "tv"
-      ],
-      "filename": "providers/moviebox.js",
-      "enabled": true,
-      "contentLanguage": [
-        "es"
-      ]
-    },
-    {
       "id": "embed69",
       "name": "Embed69",
       "description": "Movies & Series in English & Spanish (~5s).",
