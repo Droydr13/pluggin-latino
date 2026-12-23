@@ -46,27 +46,37 @@ var require_vimeos = __commonJS({
     }
     async function k(url) {
       try {
-        console.log(`[Vimeos] Resolviendo a trav\xE9s de Google Apps Script: ${url}`);
-        const gasUrl = "https://script.google.com/macros/s/AKfycbxyACA5S-reVGdoUCEHYvXjPgLVLY586OM_oTeYFkOusu2ajZrWGuBnsddMWpFR6PigVQ/exec?url=" + encodeURIComponent(url);
-        const res = await fetch(gasUrl, {
-          redirect: "follow"
-        });
+        const embed = /embed-/.test(url) ? url : url.replace(/vimeos\.net\//, "vimeos.net/embed-");
+        const res = await fetch(embed, { headers: { "User-Agent": UA2, Referer: "https://vimeos.net/" }, redirect: "follow" });
         if (!res.ok)
           return null;
-        const html = await res.text();
-        const packMatch = html.match(/eval\(function\(p,a,c,k,e,[dr]\)\{[\s\S]+?\}\('([\s\S]+?)',\s*(\d+),\s*\d+,\s*'([\s\S]+?)'\.split\('\|'\)/);
-        if (!packMatch)
+        let html = await res.text();
+        const formulario = html.match(/<form[^>]+id=["']playback["'][^>]*>([\s\S]*?)<\/form>/i);
+        if (formulario) {
+          const campos = (formulario[1].match(/<input[^>]*>/gi) || []).map((entrada) => {
+            const nombre = (entrada.match(/name=["']([^"']+)["']/i) || [])[1];
+            return nombre ? `${encodeURIComponent(nombre)}=${encodeURIComponent((entrada.match(/value=["']([^"']*)["']/i) || [])[1] || "")}` : "";
+          }).filter(Boolean).join("&");
+          const envio = await fetch(res.url || embed, { method: "POST", body: campos, headers: { "User-Agent": UA2, Referer: res.url || embed, Origin: "https://vimeos.net", "Content-Type": "application/x-www-form-urlencoded" } });
+          if (envio.ok)
+            html = await envio.text();
+        }
+        const headers = { "User-Agent": UA2, Referer: "https://vimeos.net/", Origin: "https://vimeos.net" };
+        const credencial = (html.match(/XVSPlaybackGuard\.create\(\{[^}]*"credential"\s*:\s*"([0-9a-f]{64})"/) || [])[1];
+        if (credencial)
+          headers["X-XVS-Playback"] = credencial;
+        let streamUrl = (html.match(/XVSPlaybackGuard\.create\(\{[^}]*"url"\s*:\s*"([^"]+)"/) || [])[1];
+        if (!streamUrl) {
+          const packMatch = html.match(/eval\(function\(p,a,c,k,e,[dr]\)\{[\s\S]+?\}\('([\s\S]+?)',\s*(\d+),\s*\d+,\s*'([\s\S]+?)'\.split\('\|'\)/);
+          if (!packMatch)
+            return null;
+          const unpacked = unpackJS(packMatch[1], parseInt(packMatch[2]), packMatch[3].split("|"));
+          streamUrl = (unpacked.match(/file\s*:\s*["']([^"']+)["']/i) || [])[1];
+        }
+        if (!streamUrl)
           return null;
-        const unpacked = unpackJS(packMatch[1], parseInt(packMatch[2]), packMatch[3].split("|"));
-        const fileMatch = unpacked.match(/file\s*:\s*["']([^"']+)["']/i);
-        if (!fileMatch)
-          return null;
-        const streamUrl = fileMatch[1];
-        console.log(`[Vimeos] URL: ${streamUrl.substring(0, 80)}...`);
-        const headers = { "User-Agent": UA2, Referer: "https://vimeos.net/" };
         return { url: streamUrl, quality: "HD", headers };
       } catch (err) {
-        console.log(`[Vimeos] Error: ${err.message}`);
         return null;
       }
     }

@@ -2,8 +2,8 @@ const CryptoJS = require('crypto-js');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 const RELOJ = typeof setTimeout === 'function';
-const PRESUPUESTO = RELOJ ? 42000 : 25000;
-const CIERRE = RELOJ ? 50000 : 40000;
+const PRESUPUESTO = 22000;
+const CIERRE = 30000;
 let inicio = Date.now();
 
 function esperar(ms) {
@@ -1186,15 +1186,36 @@ function pesoOk(c) {
   return c === '4K' ? 2160 : parseInt(c, 10) || 0;
 }
 
+async function paginaVimeos(embed, casa, referer) {
+  const html = await texto(embed, { headers: { Referer: referer } });
+  const formulario = html.match(/<form[^>]+id=["']playback["'][^>]*>([\s\S]*?)<\/form>/i);
+  if (!formulario) return html;
+  const accion = (formulario[0].match(/action=["']([^"']+)["']/i) || [])[1] || embed;
+  const campos = [];
+  const entradas = formulario[1].match(/<input[^>]*>/gi) || [];
+  for (const entrada of entradas) {
+    const nombre = (entrada.match(/name=["']([^"']+)["']/i) || [])[1];
+    if (nombre) campos.push(`${encodeURIComponent(nombre)}=${encodeURIComponent((entrada.match(/value=["']([^"']*)["']/i) || [])[1] || '')}`);
+  }
+  const respuesta = await texto(absoluta(accion, embed), {
+    method: 'POST',
+    body: campos.join('&'),
+    headers: { Referer: embed, Origin: casa, 'Content-Type': 'application/x-www-form-urlencoded' }
+  });
+  return respuesta || html;
+}
+
 async function resolverVimeos(url, referer) {
   const embed = /embed-/.test(url) ? url : url.replace(/vimeos\.net\//, 'vimeos.net/embed-');
   const casa = origen(embed);
   const cabeceras = { Referer: `${casa}/`, Origin: casa, 'User-Agent': UA };
   let ultimo = '';
   for (let intento = 0; intento < 3; intento++) {
-    const html = await texto(embed, { headers: { Referer: referer || 'https://la.movie/tv/' } });
+    const html = await paginaVimeos(embed, casa, referer || 'https://la.movie/tv/');
+    const credencial = (html.match(/XVSPlaybackGuard\.create\(\{[^}]*"credential"\s*:\s*"([0-9a-f]{64})"/) || [])[1];
+    if (credencial) cabeceras['X-XVS-Playback'] = credencial;
     const codigo = `${desempacar(html)}\n${html}`;
-    const video = (codigo.match(/file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/) || codigo.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/) || [])[1];
+    const video = (codigo.match(/XVSPlaybackGuard\.create\(\{[^}]*"url"\s*:\s*"([^"]+)"/) || codigo.match(/file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/) || codigo.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/) || [])[1];
     if (video) {
       ultimo = absoluta(video, embed);
       if (!/[?&]i=/.test(ultimo) || /[?&]i=0\.0(&|$)/.test(ultimo)) break;
@@ -1342,6 +1363,49 @@ async function resolverVidstack(url, referer) {
   return enlace(unicos[0], 'Rpmvid', cabeceras);
 }
 
+function datosOrigin(html) {
+  const m = String(html || '').match(/<script[^>]+id=["']so-play["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (!m) return null;
+  try {
+    return JSON.parse(m[1]).data || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function paginaOrigin(url, cabeceras) {
+  const r = await pedir(url, { headers: cabeceras });
+  if (!r || !r.ok) return { datos: null, galleta: '' };
+  const html = (await conLimite(r.text(), 10000, '')) || '';
+  return { datos: datosOrigin(html), galleta: cookies(r) };
+}
+
+async function resolverEmbedorigin(url) {
+  const id = (url.match(/embedorigin\.[a-z]+\/e\/([A-Za-z0-9]+)/i) || [])[1];
+  if (!id) return [];
+  const ref = 'https://www.lacartoons.com/';
+  const pagina = `https://embedorigin.cc/e/${id}`;
+  const primera = await paginaOrigin(pagina, { Referer: ref });
+  let datos = primera.datos;
+  if (datos && !datos.hls && !datos.mp4 && datos.ad) {
+    const cabeceras = Object.assign({ Referer: pagina }, primera.galleta ? { Cookie: primera.galleta } : {});
+    if (datos.view) {
+      const sesion = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      await pedir(`https://embedorigin.cc/app/v1/play/${id}/beat`, {
+        method: 'POST',
+        headers: Object.assign({ 'Content-Type': 'application/json', Accept: '*/*', Origin: 'https://embedorigin.cc' }, cabeceras),
+        body: JSON.stringify({ session: sesion, watched_sec: 0, adblock: false, ref, pos: 0, len: 0, view: datos.view })
+      });
+    }
+    const consulta = `${pagina}?ref=${encodeURIComponent(ref)}&ad=${encodeURIComponent(datos.ad)}`;
+    let segunda = (await paginaOrigin(consulta, cabeceras)).datos;
+    if (segunda && !segunda.hls && !segunda.mp4 && datos.view) segunda = (await paginaOrigin(`${consulta}&view=${encodeURIComponent(datos.view)}`, cabeceras)).datos;
+    datos = segunda;
+  }
+  const video = datos && (datos.hls || datos.mp4);
+  return enlace(video, 'EmbedOrigin', { Origin: 'https://embedorigin.cc', Referer: 'https://embedorigin.cc/', 'User-Agent': UA });
+}
+
 async function resolverDailymotion(url) {
   const id = (url.match(/(?:video\/|video=|dai\.ly\/)([a-z0-9]+)/i) || [])[1];
   if (!id) return [];
@@ -1401,6 +1465,7 @@ const SERVIDORES = [
   [/mixdrop|mxdrop|mixdroop|m1xdrop|mdbekjwqa|mdfx9dc8n/i, 'Mixdrop', (u, r) => resolverMixdrop(u, r)],
   [/vidmoly/i, 'VidMoly', (u) => resolverVidmoly(u)],
   [/rpmvid|rpmplay|rpmshare|upns\.|vidstack|cubeembed|uns\.bio|p2pplay|4meplayer|p2pstream|strp2p/i, 'Rpmvid', (u, r) => resolverVidstack(u, r)],
+  [/embedorigin/i, 'EmbedOrigin', (u) => resolverEmbedorigin(u)],
   [/dailymotion|dai\.ly/i, 'Dailymotion', (u) => resolverDailymotion(u)],
   [/pixeldrain/i, 'Pixeldrain', (u) => resolverPixeldrain(u)],
   [/sendvid/i, 'Sendvid', (u) => resolverSendvid(u)],

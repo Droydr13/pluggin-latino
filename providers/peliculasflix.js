@@ -2,8 +2,8 @@ const CryptoJS = require('crypto-js');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 const RELOJ = typeof setTimeout === 'function';
-const PRESUPUESTO = RELOJ ? 42000 : 25000;
-const CIERRE = RELOJ ? 50000 : 40000;
+const PRESUPUESTO = 22000;
+const CIERRE = 30000;
 let inicio = Date.now();
 
 function esperar(ms) {
@@ -1186,15 +1186,36 @@ function pesoOk(c) {
   return c === '4K' ? 2160 : parseInt(c, 10) || 0;
 }
 
+async function paginaVimeos(embed, casa, referer) {
+  const html = await texto(embed, { headers: { Referer: referer } });
+  const formulario = html.match(/<form[^>]+id=["']playback["'][^>]*>([\s\S]*?)<\/form>/i);
+  if (!formulario) return html;
+  const accion = (formulario[0].match(/action=["']([^"']+)["']/i) || [])[1] || embed;
+  const campos = [];
+  const entradas = formulario[1].match(/<input[^>]*>/gi) || [];
+  for (const entrada of entradas) {
+    const nombre = (entrada.match(/name=["']([^"']+)["']/i) || [])[1];
+    if (nombre) campos.push(`${encodeURIComponent(nombre)}=${encodeURIComponent((entrada.match(/value=["']([^"']*)["']/i) || [])[1] || '')}`);
+  }
+  const respuesta = await texto(absoluta(accion, embed), {
+    method: 'POST',
+    body: campos.join('&'),
+    headers: { Referer: embed, Origin: casa, 'Content-Type': 'application/x-www-form-urlencoded' }
+  });
+  return respuesta || html;
+}
+
 async function resolverVimeos(url, referer) {
   const embed = /embed-/.test(url) ? url : url.replace(/vimeos\.net\//, 'vimeos.net/embed-');
   const casa = origen(embed);
   const cabeceras = { Referer: `${casa}/`, Origin: casa, 'User-Agent': UA };
   let ultimo = '';
   for (let intento = 0; intento < 3; intento++) {
-    const html = await texto(embed, { headers: { Referer: referer || 'https://la.movie/tv/' } });
+    const html = await paginaVimeos(embed, casa, referer || 'https://la.movie/tv/');
+    const credencial = (html.match(/XVSPlaybackGuard\.create\(\{[^}]*"credential"\s*:\s*"([0-9a-f]{64})"/) || [])[1];
+    if (credencial) cabeceras['X-XVS-Playback'] = credencial;
     const codigo = `${desempacar(html)}\n${html}`;
-    const video = (codigo.match(/file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/) || codigo.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/) || [])[1];
+    const video = (codigo.match(/XVSPlaybackGuard\.create\(\{[^}]*"url"\s*:\s*"([^"]+)"/) || codigo.match(/file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/) || codigo.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/) || [])[1];
     if (video) {
       ultimo = absoluta(video, embed);
       if (!/[?&]i=/.test(ultimo) || /[?&]i=0\.0(&|$)/.test(ultimo)) break;
@@ -1571,7 +1592,7 @@ async function datosTmdb(tmdbId, tipo) {
   }
   const ruta = `https://api.themoviedb.org/3/${tipo}/${id}?api_key=${TMDB_KEY}`;
   const [es, en] = await Promise.all([
-    json(`${ruta}&language=es-MX&append_to_response=external_ids,alternative_titles`),
+    json(`${ruta}&language=es-MX&append_to_response=external_ids,alternative_titles,translations`),
     json(`${ruta}&language=en-US`)
   ]);
   if (!es && !en) return null;
@@ -1585,6 +1606,7 @@ async function datosTmdb(tmdbId, tipo) {
     anio: String(a.release_date || a.first_air_date || b.release_date || b.first_air_date || '').slice(0, 4),
     imdb: (a.external_ids && a.external_ids.imdb_id) || a.imdb_id || b.imdb_id || '',
     alternos: ((a.alternative_titles && (a.alternative_titles.results || a.alternative_titles.titles)) || []).map((x) => ({ pais: x.iso_3166_1 || '', titulo: x.title || '' })),
+    traducidos: ((a.translations && a.translations.translations) || []).filter((x) => x.iso_639_1 === 'es').map((x) => (x.data && (x.data.title || x.data.name)) || ''),
     temporadas: (a.seasons || b.seasons || []).map((x) => ({ numero: Number(x.season_number), episodios: Number(x.episode_count) || 0 }))
   };
 }
@@ -1600,7 +1622,8 @@ function slug(t) {
 
 function titulosPosibles(datos) {
   const vistos = new Set();
-  return [datos.titulo, datos.ingles, datos.original].filter((t) => {
+  const espanol = (datos.alternos || []).filter((x) => /^(ES|MX)$/.test(x.pais)).map((x) => x.titulo);
+  return [datos.titulo, datos.ingles, datos.original].concat(datos.traducidos || [], espanol).filter((t) => {
     const n = normalizar(t);
     if (!n || vistos.has(n)) return false;
     vistos.add(n);
@@ -1730,21 +1753,38 @@ function limitar(buscador, respaldo) {
 }
 
 const FUENTE = 'PeliculasFlix';
-const BASE = 'https://pelisflixhd.blog';
+const BASE = 'https://pelisflixhd.love';
 const GQL = ['https://doraflix.fluxcedene.net/api/gql', 'https://fluxcedene.net/api/gql'];
 const IDIOMAS = { 38: 'Latino', 37: 'Castellano', 192: 'Subtitulado' };
 const CONSULTA = 'query detailFilm($slug: String!) {\n  detailFilm(filter: {slug: $slug}) {\n    name\n    links_online {\n      server\n      lang\n      link\n    }\n  }\n}\n';
 
+function consultas(titulos) {
+  const vistas = new Set();
+  return titulos.concat(titulos.map((t) => t.split(/\s*[:&–-]\s*/)[0])).filter((t) => {
+    const n = normalizar(t);
+    if (n.length < 3 || vistas.has(n)) return false;
+    vistas.add(n);
+    return true;
+  }).slice(0, 4);
+}
+
+function puntaje(nombre, titulos) {
+  const partes = nombre.split(/\s+[-–(]\s*/).concat(nombre).map((n) => n.replace(/\)\s*$/, ''));
+  let mejor = 0;
+  for (const parte of partes) for (const titulo of titulos) mejor = Math.max(mejor, parecido(parte, titulo));
+  return mejor;
+}
+
 async function buscar(titulos) {
-  for (const titulo of titulos) {
-    const html = await texto(`${BASE}/busqueda/${encodeURIComponent(titulo)}`, { headers: { Referer: `${BASE}/` } });
+  for (const consulta of consultas(titulos)) {
+    const html = await texto(`${BASE}/busqueda/${encodeURIComponent(consulta)}`, { headers: { Referer: `${BASE}/` } });
     let mejor = null;
     let puntos = 0;
     for (const item of html.split(/class=["'][^"']*movie-item/i).slice(1)) {
       const href = (item.match(/<a[^>]+href=["']([^"']*\/pelicula\/[^"']+)["']/i) || [])[1];
       const nombre = limpiarHtml((item.match(/class=["'][^"']*item-detail[^"']*["'][\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/i) || [])[1]);
       if (!href) continue;
-      const s = parecido(nombre, titulo);
+      const s = puntaje(nombre, titulos);
       if (s > puntos) {
         puntos = s;
         mejor = absoluta(href, BASE);

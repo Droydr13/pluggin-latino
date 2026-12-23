@@ -101,6 +101,28 @@ var require_vimeos = __commonJS({
         if (!res.ok)
           throw new Error("HTTP " + res.status);
         var html = await res.text();
+        var formulario = html.match(/<form[^>]+id=["']playback["'][^>]*>([\s\S]*?)<\/form>/i);
+        if (formulario) {
+          var campos = (formulario[1].match(/<input[^>]*>/gi) || []).map(function(entrada) {
+            var nombre = (entrada.match(/name=["']([^"']+)["']/i) || [])[1];
+            return nombre ? encodeURIComponent(nombre) + "=" + encodeURIComponent((entrada.match(/value=["']([^"']*)["']/i) || [])[1] || "") : "";
+          }).filter(Boolean).join("&");
+          var envio = await fetch(res.url || url, {
+            method: "POST",
+            body: campos,
+            headers: { "User-Agent": UA2, "Referer": res.url || url, "Origin": "https://vimeos.net", "Content-Type": "application/x-www-form-urlencoded" }
+          });
+          if (envio.ok)
+            html = await envio.text();
+        }
+        var credencial = (html.match(/XVSPlaybackGuard\.create\(\{[^}]*"credential"\s*:\s*"([0-9a-f]{64})"/) || [])[1];
+        var directo = (html.match(/XVSPlaybackGuard\.create\(\{[^}]*"url"\s*:\s*"([^"]+)"/) || [])[1];
+        if (directo) {
+          var cabecerasGuard = { "User-Agent": UA2, "Referer": "https://vimeos.net/", "Origin": "https://vimeos.net" };
+          if (credencial)
+            cabecerasGuard["X-XVS-Playback"] = credencial;
+          return { url: directo, quality: getQuality(directo), headers: cabecerasGuard };
+        }
         var packMatch = html.match(/eval\(function\(p,a,c,k,e,[dr]\)\{[\s\S]+?\}\('([\s\S]+?)',(\d+),(\d+),'([\s\S]+?)'\.split\('\|'\)/);
         if (packMatch) {
           let unbase2 = function(str) {

@@ -2,8 +2,8 @@ const CryptoJS = require('crypto-js');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 const RELOJ = typeof setTimeout === 'function';
-const PRESUPUESTO = RELOJ ? 42000 : 25000;
-const CIERRE = RELOJ ? 50000 : 40000;
+const PRESUPUESTO = 22000;
+const CIERRE = 30000;
 let inicio = Date.now();
 
 function esperar(ms) {
@@ -1186,15 +1186,36 @@ function pesoOk(c) {
   return c === '4K' ? 2160 : parseInt(c, 10) || 0;
 }
 
+async function paginaVimeos(embed, casa, referer) {
+  const html = await texto(embed, { headers: { Referer: referer } });
+  const formulario = html.match(/<form[^>]+id=["']playback["'][^>]*>([\s\S]*?)<\/form>/i);
+  if (!formulario) return html;
+  const accion = (formulario[0].match(/action=["']([^"']+)["']/i) || [])[1] || embed;
+  const campos = [];
+  const entradas = formulario[1].match(/<input[^>]*>/gi) || [];
+  for (const entrada of entradas) {
+    const nombre = (entrada.match(/name=["']([^"']+)["']/i) || [])[1];
+    if (nombre) campos.push(`${encodeURIComponent(nombre)}=${encodeURIComponent((entrada.match(/value=["']([^"']*)["']/i) || [])[1] || '')}`);
+  }
+  const respuesta = await texto(absoluta(accion, embed), {
+    method: 'POST',
+    body: campos.join('&'),
+    headers: { Referer: embed, Origin: casa, 'Content-Type': 'application/x-www-form-urlencoded' }
+  });
+  return respuesta || html;
+}
+
 async function resolverVimeos(url, referer) {
   const embed = /embed-/.test(url) ? url : url.replace(/vimeos\.net\//, 'vimeos.net/embed-');
   const casa = origen(embed);
   const cabeceras = { Referer: `${casa}/`, Origin: casa, 'User-Agent': UA };
   let ultimo = '';
   for (let intento = 0; intento < 3; intento++) {
-    const html = await texto(embed, { headers: { Referer: referer || 'https://la.movie/tv/' } });
+    const html = await paginaVimeos(embed, casa, referer || 'https://la.movie/tv/');
+    const credencial = (html.match(/XVSPlaybackGuard\.create\(\{[^}]*"credential"\s*:\s*"([0-9a-f]{64})"/) || [])[1];
+    if (credencial) cabeceras['X-XVS-Playback'] = credencial;
     const codigo = `${desempacar(html)}\n${html}`;
-    const video = (codigo.match(/file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/) || codigo.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/) || [])[1];
+    const video = (codigo.match(/XVSPlaybackGuard\.create\(\{[^}]*"url"\s*:\s*"([^"]+)"/) || codigo.match(/file\s*:\s*["']([^"']+\.m3u8[^"']*)["']/) || codigo.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/) || [])[1];
     if (video) {
       ultimo = absoluta(video, embed);
       if (!/[?&]i=/.test(ultimo) || /[?&]i=0\.0(&|$)/.test(ultimo)) break;
@@ -1850,7 +1871,7 @@ async function buscar(consulta) {
   let html = await texto(`${BASE}/buscar/${encodeURIComponent(consulta)}`);
   if (!/anime__item/i.test(html)) html = await texto(`${BASE}/buscar/${encodeURIComponent(normalizar(consulta).replace(/\s+/g, '_'))}/`);
   return conClases(html, ['anime__item']).map((item) => ({
-    nombre: limpiarHtml((item.match(/class=["'][^"']*\btitle\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:h\d|div|a|span)>/i) || [])[1]),
+    nombre: limpiarHtml((item.match(/class=["'][^"']*\btitle\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:h\d|div|a|span)>/i) || item.match(/<h5[^>]*>([\s\S]*?)<\/h5>/i) || [])[1]),
     url: absoluta((item.match(/<a[^>]+href=["']([^"']+)["']/i) || [])[1], BASE)
   }));
 }
