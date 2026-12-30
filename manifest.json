@@ -1,6 +1,6 @@
 {
   "name": "Addon Latam Plugin",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "scrapers": [
     {
       "id": "lamovie",
@@ -741,6 +741,28 @@
       "contentLanguage": [
         "es"
       ]
+    },
+    {
+      "id": "yetipelis",
+      "name": "YetiPelis",
+      "description": "Peliculas y series en Latino, Castellano y Subtitulado desde YetiPelis.",
+      "version": "1.0.0",
+      "author": "Doyrd",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/yetipelis.js",
+      "enabled": true,
+      "contentLanguage": [
+        "es"
+      ],
+      "logo": "https://yetipelis.net/favicon.ico",
+      "formats": [
+        "m3u8"
+      ],
+      "limited": false,
+      "supportsExternalPlayer": true
     }
   ]
 }
