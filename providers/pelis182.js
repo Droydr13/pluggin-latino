@@ -1793,7 +1793,7 @@ async function buscar(datos, tipo, temporada) {
       if (vistos.has(c.href)) continue;
       vistos.add(c.href);
       if (tipo === 'movie' ? c.temporada : c.temporada !== Number(temporada)) continue;
-      const anioSirve = tipo === 'movie' && datos.anio && c.anio === datos.anio;
+      const anioSirve = datos.anio && c.anio === datos.anio;
       const puntos = Math.max(...titulos.map((t) => parecido(c.nombre, t))) + (anioSirve ? 0.3 : 0);
       if (puntos >= 0.75) lista.push(Object.assign(c, { puntos }));
     }
