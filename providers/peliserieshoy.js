@@ -1,6 +1,7 @@
 const CryptoJS = require('crypto-js');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
+const HUELLA = { 'User-Agent': UA, Accept: '*/*', 'Accept-Language': 'es-MX,es;q=0.9' };
 const RELOJ = typeof setTimeout === 'function';
 const PRESUPUESTO = 22000;
 const CIERRE = 30000;
@@ -445,7 +446,7 @@ async function resolverVoe(url, referer) {
 async function resolverEmpaquetado(url, servidor, referer, siguiendo) {
   const propio = `${origen(url)}/`;
   for (const ref of [...new Set([referer || propio, propio])]) {
-    const html = await texto(url, { headers: { Referer: ref } });
+    const html = await texto(url, { headers: Object.assign({}, HUELLA, { Referer: ref }) });
     if (!html) continue;
     const codigo = `${desempacar(html)}\n${html}`;
     const links = codigo.match(/links\s*=\s*(\{[^}]+\})/);
@@ -457,7 +458,7 @@ async function resolverEmpaquetado(url, servidor, referer, siguiendo) {
       } catch (e) {}
     }
     video = absoluta(video || buscarVideo(codigo, url), url);
-    if (video) return enlace(video, servidor, { Referer: propio, Origin: origen(url), 'User-Agent': UA });
+    if (video) return enlace(video, servidor, Object.assign({}, HUELLA, { Referer: propio, Origin: origen(url) }));
     const marco = html.match(/<iframe[^>]+src=["']([^"']+)["']/i);
     if (marco && !siguiendo) return resolverEmpaquetado(absoluta(marco[1], url), servidor, url, true);
   }
@@ -1119,16 +1120,18 @@ async function resolverByseViejo(url) {
 
 async function resolverDood(url, referer) {
   const embed = url.replace(/\/(d|f|download)\//, '/e/');
-  const html = await texto(embed, { headers: { Referer: referer || embed } });
+  const r = await pedir(embed, { headers: Object.assign({}, HUELLA, { Referer: referer || embed }) });
+  const html = r && r.ok ? (await conLimite(r.text(), 10000, '')) || '' : '';
   const m = html.match(/\/pass_md5\/[\w-]+\/([\w-]+)/);
   if (!m) return [];
-  const base = origen(embed);
-  const prefijo = await texto(base + m[0], { headers: { Referer: embed } });
+  const final = (r && r.url) || embed;
+  const base = origen(final);
+  const prefijo = (await texto(base + m[0], { headers: Object.assign({}, HUELLA, { Referer: final }) })).trim();
   if (!/^https?:/.test(prefijo)) return [];
   let azar = '';
   const letras = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   for (let i = 0; i < 10; i++) azar += letras[Math.floor(Math.random() * letras.length)];
-  return enlace(`${prefijo}${azar}?token=${m[1]}&expiry=${Date.now()}`, 'Doodstream', { Referer: `${base}/`, 'User-Agent': UA });
+  return enlace(`${prefijo}${azar}?token=${m[1]}&expiry=${Date.now()}`, 'Doodstream', Object.assign({}, HUELLA, { Referer: `${base}/` }));
 }
 
 async function resolverStreamtape(url) {
@@ -1234,7 +1237,7 @@ async function resolverMixdrop(url, referer) {
 }
 
 async function resolverGenerico(url, servidor, referer, profundidad) {
-  const html = await texto(url, { headers: { Referer: referer || `${origen(url)}/` } });
+  const html = await texto(url, { headers: Object.assign({}, HUELLA, { Referer: referer || `${origen(url)}/` }) });
   if (!html) return [];
   if ((profundidad || 0) < 2 && /dataLink\s*=\s*\[/.test(html)) return resolverAgregado(leerEmbed69(html), url, profundidad || 0);
   if ((profundidad || 0) < 2 && /go_to_player/.test(html)) return resolverAgregado(leerXupalace(html), url, profundidad || 0);
@@ -1248,7 +1251,7 @@ async function resolverGenerico(url, servidor, referer, profundidad) {
     const marco = html.match(/<iframe[^>]+src=["']([^"']+)["']/i);
     if (marco && (profundidad || 0) < 2) return resolver(absoluta(marco[1], url), url, (profundidad || 0) + 1);
   }
-  return enlace(absoluta(video, url), servidor, { Referer: `${origen(url)}/`, 'User-Agent': UA });
+  return enlace(absoluta(video, url), servidor, Object.assign({}, HUELLA, { Referer: `${origen(url)}/` }));
 }
 
 async function resolverVidmoly(url) {
