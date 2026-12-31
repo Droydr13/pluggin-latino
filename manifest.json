@@ -1,6 +1,6 @@
 {
   "name": "Addon Latam Plugin",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "scrapers": [
     {
       "id": "lamovie",
@@ -768,7 +768,7 @@
       "id": "pelis182",
       "name": "Pelis182",
       "description": "Peliculas y series en Latino desde Pelis182.",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "Doyrd",
       "supportedTypes": [
         "movie",
